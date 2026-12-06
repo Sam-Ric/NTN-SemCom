@@ -1,33 +1,46 @@
 /*
     types.h
     
-    Definition of the data structures.
+    Shared message format (C++ <-> Python) and constants.
+    Included by simulation.cc and bridge.cc. Python reads the constants from
+    the compiled module (semcom_bridge.so), so there is a single
+    source of truth.
 */
 #ifndef TYPES_H
 #define TYPES_H
 
 #include <cstdint>
 
-constexpr uint32_t LATENT_DIM = 32;
+constexpr uint32_t FRAG_BYTES = 1200;   // application payload bytes per UDP packet
+constexpr uint32_t MAX_PAYLOAD = 8192;  // max latent bytes per item
+constexpr uint32_t OP_ENCODE = 0;
+constexpr uint32_t OP_DECODE = 1;
+
+static_assert(MAX_PAYLOAD <= 64 * FRAG_BYTES,
+              "rxMask has 64 bits: an item can have at most 64 fragments");
 
 /*
-    Data about the data channel at a determined simulation's step.
+    C++ -> Python request.
 */
 struct EnvStruct {
-    uint32_t step;              // simulation discrete step
-    int32_t sat_index;         // index of the serving LEO satellite (-1 = outage | 0+ = active index)
-    double delay_ms;            // current channel delay
-    double snr_db;              // current channel SNR in dB
-    float latent[LATENT_DIM];   // latent data
-};
+    uint64_t rxMask;
+    uint32_t op;
+    uint32_t item;
+    uint32_t len;
+    uint32_t nFrags;
+    uint8_t payload[MAX_PAYLOAD];
+}; // EnvStruct
 
 /*
-    Data forwarded into the scenario.
+    Python -> C++ response.
 */
 struct ActStruct {
-    float latent[LATENT_DIM];   // latent data
-    float recon_loss;           // reconstruction error
-    uint8_t valid;              // 1 = valid latent | 0 = skipped/outage
-};
+    uint32_t len;
+    uint32_t status;
+    float mse;
+    float psnr;
+    float ssim;
+    uint8_t payload[MAX_PAYLOAD];
+}; // ActStruct
 
 #endif
