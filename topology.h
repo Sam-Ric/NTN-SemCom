@@ -16,12 +16,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <random>
 #include <vector>
 
 struct StepLink {
     int32_t sat_index{-1};
     double delay_ms{0.0};
     double snr_db{-100.0};
+    bool packet_lost{false};
 };
 
 class NtnTopology {
@@ -80,11 +82,43 @@ class NtnTopology {
                 return out;
             // -- Delay (ms)
             constexpr double cMps = 299792458.0;
-            const double twoHopMeters =
-                ns3::CalculateDistance(m_ue1, bestPos) + ns3::CalculateDistance(bestPos, m_ue2);
+            const double d1 = ns3::CalculateDistance(m_ue1, bestPos);
+            const double d2 = ns3::CalculateDistance(bestPos, m_ue2);
+            const double twoHopMeters = std::max(d1 + d2, 1.0);
             out.delay_ms = (twoHopMeters / cMps) * 1000.0;
+
             // -- SNR (dB)
-            out.snr_db = 8.0 + 0.25 * (bestJointElev - m_minElevDeg);
+            // --> Realistic Ka-band (20 GHz) link budget with elevation & shadowing degradation
+            constexpr double fcHz = 20.0e9;
+            constexpr double txEirpDbw = 34.0;
+            constexpr double rxGainDbi = 30.0;
+            constexpr double boltzmannDbwPerHz = -228.6;
+            constexpr double bwHz = 20.0e6;
+            constexpr double noiseFigureDb = 4.5;
+            const double fsplDb = 20.0 * std::log10(twoHopMeters)
+                                + 20.0 * std::log10(fcHz)
+                                + 20.0 * std::log10(4.0 * M_PI / cMps);
+            // --> Elevation-dependent atmospheric attenuation + log-normal shadowing + fading
+            const double elevRad = std::clamp(bestJointElev, 5.0, 90.0) * M_PI / 180.0;
+            const double atmLossDb = 0.5 / std::sin(elevRad);
+            const double shadowSigmaDb = (bestJointElev < 35.0) ? 2.5 : 1.0;
+            std::normal_distribution<double> shadowDist(0.0, shadowSigmaDb);
+            const double shadowDb = shadowDist(m_rng);
+            const double fadingDb = 1.2 * std::sin(tSec * 0.8 + static_cast<double>(bestIndex));
+            const double noisePowerDbw = boltzmannDbwPerHz
+                                    + 10.0 * std::log10(bwHz)
+                                    + noiseFigureDb;
+            const double rxPowerDbw = txEirpDbw + rxGainDbi - fsplDb - atmLossDb + shadowDb + fadingDb;
+            out.snr_db = rxPowerDbw - noisePowerDbw;
+
+            // -- Packet loss (increases sharply as SNR drops below ~7 dB)
+            const double lossProb = std::clamp(
+                0.05 + 0.75 / (1.0 + std::exp((out.snr_db - 7.0) / 2.0)),
+                0.0,
+                0.95
+            );
+            std::uniform_real_distribution<double> uniDist(0.0, 1.0);
+            out.packet_lost = (uniDist(m_rng) < lossProb);
 
             return out;
 
@@ -116,6 +150,7 @@ class NtnTopology {
         ns3::Vector m_ue1;
         ns3::Vector m_ue2;
         std::vector<ns3::Ptr<ns3::ntncon::Sgp4MobilityModel>> m_sats;
+        mutable std::mt19937 m_rng{42u};
 
 }; // NtnTopology
 

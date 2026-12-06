@@ -28,19 +28,26 @@ namespace {
         out->sat_index = link.sat_index;
         out->delay_ms = link.delay_ms;
         out->snr_db = link.snr_db;
-        for (int i = 0; i < LATENT_DIM; i++)
+        for (uint32_t i = 0; i < LATENT_DIM; i++)
             out->latent[i] = static_cast<float>(step) + 0.1f * static_cast<float>(i);
         msg->CppSendEnd();
 
         // Receive data
         msg->CppRecvBegin();
         const auto* in = msg->GetPy2CppStruct();
-        if (in->valid == 1) {
+        if (!link.packet_lost && in->valid == 1) {
             std::cout << "step=" << step
                       << " sat=" << link.sat_index
                       << " delay_ms=" << link.delay_ms
                       << " snr_db=" << link.snr_db
                       << " val=" << (in->latent[0] + in->recon_loss)
+                      << std::endl;
+        } else {
+            std::cout << "step=" << step
+                      << " sat=" << link.sat_index
+                      << " delay_ms=" << link.delay_ms
+                      << " snr_db=" << link.snr_db
+                      << " [PKT_LOST]"
                       << std::endl;
         }
         msg->CppRecvEnd();
@@ -49,7 +56,7 @@ namespace {
 
 int main(int argc, char* argv[]) {
     // Define the simulation's parameters
-    uint32_t steps = 5;
+    uint32_t steps = 30;
     double dtS = 1.0;
     double altKm = 550.0;
     double minElevDeg = 25.0;

@@ -17,7 +17,7 @@ from diffusers import AutoencoderKL
 # Model setup
 LATENT_DIM = 32
 MODEL_NAME = "stabilityai/sd-vae-ft-mse"
-IMG_SIZE = 512  # multiple of 8 latent map
+IMG_SIZE = 256  # multiple of 8 latent map
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 vae = AutoencoderKL.from_pretrained(MODEL_NAME).to(device).eval()
@@ -54,6 +54,26 @@ img_tensor = (
     .unsqueeze(0)
     .to(device)
 )
+
+def save_lost_packet(orig_img: Image.Image, step: int, snr_db: float):
+    header_h = 32
+    orig_resized = orig_img.resize((IMG_SIZE, IMG_SIZE), Image.Resampling.BILINEAR)
+    lost_panel = Image.new("RGB", (IMG_SIZE, IMG_SIZE), (35, 15, 15))
+    draw_lost = ImageDraw.Draw(lost_panel)
+    draw_lost.text((16, IMG_SIZE // 2 - 8), "PACKET LOST", fill=(255, 110, 110))
+
+    canvas = Image.new("RGB", (IMG_SIZE * 2, IMG_SIZE + header_h), (20, 20, 20))
+    canvas.paste(orig_resized, (0, header_h))
+    canvas.paste(lost_panel, (IMG_SIZE, header_h))
+
+    draw = ImageDraw.Draw(canvas)
+    draw.text((10, 8), "UE1 Original", fill=(240, 240, 240))
+    draw.text(
+        (IMG_SIZE + 10, 8),
+        f"UE2 RX (step={step}, SNR={snr_db:.1f} dB, LOST)",
+        fill=(255, 140, 140),
+    )
+    canvas.save(out_dir / f"compare_step_{step:02d}.png")
 
 with torch.no_grad():
     clean_latents = vae.encode(img_tensor).latent_dist.mode() * vae.config.scaling_factor
@@ -99,6 +119,8 @@ try:
         )
         if valid == 1 and recon_img is not None:
             save_comparison(sample_img, recon_img, env.step, env.snr_db)
+        else:
+            save_lost_packet(sample_img, env.step, env.snr_db)
 
         # Send to C++ side
         msgInterface.PySendBegin()
