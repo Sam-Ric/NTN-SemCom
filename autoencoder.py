@@ -4,7 +4,7 @@
 #   using PyTorch and Hugging Face tools and pre-trained autoencoders.
 
 
-import semcom_bridge as py_binding
+import semcom_bridge as py_binding  # pyrefly: ignore
 from ns3ai_utils import Experiment
 import sys
 import traceback
